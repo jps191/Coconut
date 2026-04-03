@@ -1,7 +1,7 @@
 # need 4 gpus
 
 project: coconut
-save_path: YOUR_PATH_TO_SAVE_THE_MODEL
+save_path: /data/jps191/coconut/YOUR_PATH_TO_SAVE_THE_MODEL
 name: gsm-cot
 
 only_eval: False
@@ -19,6 +19,13 @@ pad_latent_to_max: True
 save_only_improve: True
 uniform_prob: 0.0
 model_id: openai-community/gpt2
+# Example alternative: openai/gpt-oss-20b
+trust_remote_code: False
+torch_dtype: auto
+attn_implementation: None
+use_fast_tokenizer: True
+fsdp_wrap_policy: size
+fsdp_min_num_params: 100000000
 load_model_path: None
 seed: 0
 resume: 0
@@ -26,9 +33,9 @@ bf16: False
 train_path: data/gsm_train.json
 val_path: data/gsm_valid.json
 reset_optimizer: False
-batch_size_training: 32
+batch_size_training: 16
 debug: False
-gradient_accumulation_steps: 1
-num_epochs: 25
+gradient_accumulation_steps: 4
+num_epochs: 100
 lr: !!float "1e-4"
 weight_decay: 0.01

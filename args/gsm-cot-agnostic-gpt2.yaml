@@ -1,0 +1,40 @@
+# 2-GPU fresh GPT-2 run (does not resume original gsm-cot)
+
+project: coconut
+save_path: /data/jps191/coconut/YOUR_PATH_TO_SAVE_THE_MODEL
+name: gsm-cot-agnostic-gpt2
+
+only_eval: False
+
+coconut: False
+cot: True
+no_thoughts: False
+no_cot: False
+
+c_thought: 0
+epochs_per_stage: 1
+max_latent_stage: 0
+pad_latent_to_max: True
+
+save_only_improve: True
+uniform_prob: 0.0
+model_id: openai-community/gpt2
+trust_remote_code: False
+torch_dtype: auto
+attn_implementation: None
+use_fast_tokenizer: True
+fsdp_wrap_policy: size
+fsdp_min_num_params: 100000000
+load_model_path: None
+seed: 1
+resume: 0
+bf16: False
+train_path: data/gsm_train.json
+val_path: data/gsm_valid.json
+reset_optimizer: False
+batch_size_training: 16
+debug: False
+gradient_accumulation_steps: 4
+num_epochs: 100
+lr: !!float "1e-4"
+weight_decay: 0.01

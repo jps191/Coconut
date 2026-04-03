@@ -12,9 +12,11 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 import torch.distributed as dist
 from torch.utils.data.distributed import DistributedSampler
-from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
+from torch.distributed.fsdp.wrap import (
+    transformer_auto_wrap_policy,
+    size_based_auto_wrap_policy,
+)
 from transformers.models.llama.modeling_llama import LlamaDecoderLayer
-from transformers.models.gpt2.modeling_gpt2 import GPT2Block
 
 from coconut import Coconut
 from dataset import (
@@ -36,6 +38,20 @@ import functools
 from utils import Config, set_seed
 
 
+def _resolve_torch_dtype(dtype_name):
+    if dtype_name in [None, "None", "auto"]:
+        return dtype_name
+    mapping = {
+        "float32": torch.float32,
+        "fp32": torch.float32,
+        "float16": torch.float16,
+        "fp16": torch.float16,
+        "bfloat16": torch.bfloat16,
+        "bf16": torch.bfloat16,
+    }
+    return mapping.get(str(dtype_name).lower(), None)
+
+
 def main():
 
     parser = argparse.ArgumentParser(description="coconut")
@@ -52,6 +68,11 @@ def main():
     # load the configuration file
     with open(args.config_file) as f:
         config_dict = yaml.safe_load(f)
+
+    if not isinstance(config_dict, dict):
+        raise ValueError(
+            f"Invalid config file: {args.config_file}. Expected a non-empty YAML mapping."
+        )
 
     if rank == 0:
         print("Config:", config_dict)
@@ -100,12 +121,34 @@ def main():
             f"Loading from {configs.load_model_path} and skip the first {configs.resume} epochs"
         )
 
-    model = AutoModelForCausalLM.from_pretrained(configs.model_id)
-    tokenizer = AutoTokenizer.from_pretrained(configs.model_id)
-    tokenizer.pad_token = tokenizer.eos_token
-    tokenizer.add_tokens("<|start-latent|>")
-    tokenizer.add_tokens("<|end-latent|>")
-    tokenizer.add_tokens("<|latent|>")
+    trust_remote_code = bool(getattr(configs, "trust_remote_code", False))
+    attn_implementation = getattr(configs, "attn_implementation", None)
+    torch_dtype = _resolve_torch_dtype(getattr(configs, "torch_dtype", None))
+
+    model_load_kwargs = {"trust_remote_code": trust_remote_code}
+    if attn_implementation not in [None, "None"]:
+        model_load_kwargs["attn_implementation"] = attn_implementation
+    if torch_dtype is not None:
+        model_load_kwargs["torch_dtype"] = torch_dtype
+
+    model = AutoModelForCausalLM.from_pretrained(configs.model_id, **model_load_kwargs)
+    tokenizer = AutoTokenizer.from_pretrained(
+        configs.model_id,
+        trust_remote_code=trust_remote_code,
+        use_fast=bool(getattr(configs, "use_fast_tokenizer", True)),
+    )
+    if tokenizer.pad_token is None and tokenizer.eos_token is not None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    tokenizer.add_special_tokens(
+        {
+            "additional_special_tokens": [
+                "<|start-latent|>",
+                "<|end-latent|>",
+                "<|latent|>",
+            ]
+        }
+    )
     latent_id = tokenizer.convert_tokens_to_ids("<|latent|>")
     start_id = tokenizer.convert_tokens_to_ids("<|start-latent|>")
     end_id = tokenizer.convert_tokens_to_ids("<|end-latent|>")
@@ -146,15 +189,25 @@ def main():
         # if we need new tokens, initialize their embeddings and lm heads
         model.resize_token_embeddings(len(tokenizer))
         embeddings = model.get_input_embeddings()
-        target_id = tokenizer.convert_tokens_to_ids("<<")
+        target_id = tokenizer.eos_token_id
+        if target_id is None:
+            target_id = tokenizer.bos_token_id
+        if target_id is None or target_id >= embeddings.weight.data.shape[0]:
+            target_id = 0
         # initialize the new token embeddings with a known token
         # it helps stablize the training
         for token_id in [latent_id, start_id, end_id]:
-            target_embedding = embeddings.weight.data[target_id] 
+            target_embedding = embeddings.weight.data[target_id]
             embeddings.weight.data[token_id] = target_embedding
-            # The input embeddings and lm heads are tied in GPT2. So the code below is not necessary
-            lm_head = model.lm_head
-            lm_head.weight.data[token_id] = lm_head.weight.data[target_id]
+            output_embeddings = model.get_output_embeddings()
+            if (
+                output_embeddings is not None
+                and hasattr(output_embeddings, "weight")
+                and output_embeddings.weight is not None
+            ):
+                output_embeddings.weight.data[token_id] = output_embeddings.weight.data[
+                    target_id
+                ]
 
     if configs.no_thoughts:
         configs.c_thought = 0
@@ -169,13 +222,18 @@ def main():
     print(f"Running FSDP on rank = {rank}, world size = {world_size}")
     model = model.to(rank)
 
-    llama_auto_wrap_policy = functools.partial(
-        transformer_auto_wrap_policy,
-        transformer_layer_cls={
-            # GPT2Block,       # for GPT2, we don't need to shard layers (it becomes DDP)
-            LlamaDecoderLayer  # only shard llama's layers.
-        },
-    )
+    fsdp_wrap_policy = str(getattr(configs, "fsdp_wrap_policy", "llama")).lower()
+    fsdp_auto_wrap_policy = None
+    if fsdp_wrap_policy == "llama":
+        fsdp_auto_wrap_policy = functools.partial(
+            transformer_auto_wrap_policy,
+            transformer_layer_cls={LlamaDecoderLayer},
+        )
+    elif fsdp_wrap_policy == "size":
+        fsdp_auto_wrap_policy = functools.partial(
+            size_based_auto_wrap_policy,
+            min_num_params=int(getattr(configs, "fsdp_min_num_params", 100_000_000)),
+        )
 
     if configs.bf16:
         model.to(torch.bfloat16)
@@ -186,7 +244,7 @@ def main():
 
     else:
         parallel_model = FSDP(
-            model, auto_wrap_policy=llama_auto_wrap_policy, device_id=rank
+            model, auto_wrap_policy=fsdp_auto_wrap_policy, device_id=rank
         )
 
     del model
