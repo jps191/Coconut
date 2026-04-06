@@ -1,0 +1,42 @@
+# Phase 2: Coconut training with Llama-3.2-3B on GSM8K
+# Hardware: 2x RTX A6000 (48GB each)
+# Requires a CoT checkpoint from Phase 1 (gsm_llama_cot)
+
+project: coconut
+save_path: /home/jps191/Coconut/saved_models
+name: gsm-llama-coconut
+
+only_eval: False
+
+coconut: True
+cot: False
+no_thoughts: False
+no_cot: False
+
+c_thought: 2
+epochs_per_stage: 3
+max_latent_stage: 3
+pad_latent_to_max: True
+
+save_only_improve: False
+uniform_prob: 0.0
+model_id: meta-llama/Llama-3.2-3B
+trust_remote_code: False
+torch_dtype: bfloat16
+attn_implementation: sdpa
+use_fast_tokenizer: True
+fsdp_wrap_policy: llama
+fsdp_min_num_params: 100000000
+load_model_path: YOUR_PATH_TO_COT_CHECKPOINT
+seed: 0
+resume: 3
+bf16: True
+train_path: data/gsm_train.json
+val_path: data/gsm_valid.json
+reset_optimizer: True
+batch_size_training: 2
+debug: False
+gradient_accumulation_steps: 32
+num_epochs: 25
+lr: !!float "1e-5"
+weight_decay: 0.01

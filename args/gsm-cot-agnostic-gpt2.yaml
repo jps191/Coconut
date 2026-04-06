@@ -1,7 +1,7 @@
 # 2-GPU fresh GPT-2 run (does not resume original gsm-cot)
 
 project: coconut
-save_path: /data/jps191/coconut/YOUR_PATH_TO_SAVE_THE_MODEL
+save_path: /Coconut/Saved_Models
 name: gsm-cot-agnostic-gpt2
 
 only_eval: False

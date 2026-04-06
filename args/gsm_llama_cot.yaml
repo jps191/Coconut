@@ -1,0 +1,41 @@
+# Phase 1: CoT fine-tuning with Llama-3.2-3B on GSM8K
+# Hardware: 2x RTX A6000 (48GB each)
+
+project: coconut
+save_path: /home/jps191/Coconut/saved_models
+name: gsm-llama-cot
+
+only_eval: False
+
+coconut: False
+cot: True
+no_thoughts: False
+no_cot: False
+
+c_thought: 0
+epochs_per_stage: 1
+max_latent_stage: 0
+pad_latent_to_max: True
+
+save_only_improve: True
+uniform_prob: 0.0
+model_id: meta-llama/Llama-3.2-3B
+trust_remote_code: False
+torch_dtype: bfloat16
+attn_implementation: sdpa
+use_fast_tokenizer: True
+fsdp_wrap_policy: llama
+fsdp_min_num_params: 100000000
+load_model_path: None
+seed: 0
+resume: 0
+bf16: True
+train_path: data/gsm_train.json
+val_path: data/gsm_valid.json
+reset_optimizer: False
+batch_size_training: 2
+debug: False
+gradient_accumulation_steps: 32
+num_epochs: 100
+lr: !!float "1e-5"
+weight_decay: 0.01

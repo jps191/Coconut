@@ -1,5 +1,5 @@
 project: coconut
-save_path: /data/jps191/coconut/YOUR_PATH_TO_SAVE_THE_MODEL
+save_path: /home/jps191/Coconut/saved_models
 name: numinamath_coconut
 
 only_eval: False
@@ -31,7 +31,7 @@ train_path: data/numinamath_train.json
 val_path: data/numinamath_valid.json
 reset_optimizer: False
 batch_size_training: 16
-debug: False
+debug: True
 gradient_accumulation_steps: 4
 num_epochs: 5
 lr: !!float "1e-4"

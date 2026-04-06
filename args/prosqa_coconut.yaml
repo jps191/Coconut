@@ -1,7 +1,7 @@
 # need 4 gpus
 
 project: coconut
-save_path: /data/jps191/coconut/YOUR_PATH_TO_SAVE_THE_MODEL
+save_path: /Coconut/Saved_Models
 name: prosqa-coconut
 
 only_eval: False
